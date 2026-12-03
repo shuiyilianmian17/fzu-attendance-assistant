@@ -25,6 +25,9 @@ static class ApiBackend {
    return form.ShowDialog()==DialogResult.OK?code.Text.Trim():"";
   }
  }
+ internal static StreamWriter InputWriter(Process process){
+  return new StreamWriter(process.StandardInput.BaseStream,new UTF8Encoding(false)){AutoFlush=true};
+ }
  public static async Task<bool> Check(Config config,bool dry,bool interactive,Action<string> state) {
   if(String.IsNullOrEmpty(config.ApiAccount)||String.IsNullOrEmpty(config.ApiSecret))throw new InvalidOperationException("请在签到设置中填写接口签到账号和密码。");
   if(!dry&&!Rules.InWindow(Store.Now())){state("当前不在签到时段。可点击检查连接验证登录。");return false;}
@@ -34,9 +37,9 @@ static class ApiBackend {
   string script=Path.Combine(Store.Dir,"api","bridge.js");
   var start=new ProcessStartInfo(File.Exists(Path.Combine(Store.Dir,"runtime","node.exe"))?Path.Combine(Store.Dir,"runtime","node.exe"):"node.exe","\""+script+"\""){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8,WorkingDirectory=Store.Dir};
   state("正在连接晚点名接口并检查登录状态…");
-  using(var process=Process.Start(start))using(Operation.KillOnCancel(process)) {
+  using(var process=Process.Start(start))using(Operation.KillOnCancel(process))using(var input=InputWriter(process)) {
    var errors=process.StandardError.ReadToEndAsync();
-   await process.StandardInput.WriteLineAsync(Store.Json.Serialize(request));
+   await input.WriteLineAsync(Store.Json.Serialize(request));
    bool success=false;
    var deadline=Task.Delay(120000);
    while(true) {
@@ -46,7 +49,7 @@ static class ApiBackend {
     var result=Store.Json.Deserialize<Dictionary<string,object>>(line);
     if(result.ContainsKey("sms")) {
      string code=interactive?SmsCode():"";
-     await process.StandardInput.WriteLineAsync(Store.Json.Serialize(new {code=code}));
+     await input.WriteLineAsync(Store.Json.Serialize(new {code=code}));
      deadline=Task.Delay(120000);
     } else {
      success=result.ContainsKey("success")&&Convert.ToBoolean(result["success"]);
