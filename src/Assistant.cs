@@ -31,6 +31,7 @@ static class Store {
  public static string SafeError(Exception e){return e is TimeoutException?"模拟器响应超时，请导出诊断查看连接状态。":"操作未完成（"+e.GetType().Name+"），请导出诊断。";}
 }
 public class Config {
+ public string SkippedUpdateVersion="";
  public int WindowWidth,WindowHeight;
  public bool WindowMaximized;
  public string Time="21:05";
@@ -133,7 +134,8 @@ class Engine {
 class MainForm:Form {
  int userAction;bool userOperating;
  async Task UserAction(Func<Task> action){int mine=++userAction;userOperating=true;engine.CancelCurrent();try{await engine.Interrupt();if(mine!=userAction)return;await action();}catch(OperationCanceledException){}catch(Exception e){ui.Feedback(e is InvalidOperationException?e.Message:Store.SafeError(e),true);}finally{if(mine==userAction)userOperating=false;}}
- Config config;Engine engine;Dashboard ui;NotifyIcon tray;HiddenPagePreview preview;System.Windows.Forms.Timer timer,showRequests;bool quit,initial=true,hideInitial,updating;DateTime lastTick=DateTime.MinValue;
+ Config config;Engine engine;Dashboard ui;NotifyIcon tray;HiddenPagePreview preview;System.Windows.Forms.Timer timer,showRequests;bool quit,initial=true,hideInitial,updating,checkingUpdate;DateTime lastTick=DateTime.MinValue;
+ bool manualUpdateRequested;
  public MainForm(bool hidden){
   Store.MaintainLog();hideInitial=hidden;config=Store.Read();if(!Rules.ValidTime(config.Time))config.Time="21:05";if(!AndroidClient.ValidConsole(config.EmulatorPath)){string found=AndroidClient.Detect(config.EmulatorPath);if(found!=null){config.EmulatorPath=found;Store.Save(config);}}
   Text="晚点名助手 · v"+typeof(MainForm).Assembly.GetName().Version.ToString(3);Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath)??SystemIcons.Application;
@@ -173,7 +175,7 @@ class MainForm:Form {
   try{Store.Save(config);}catch{}
  }
  protected override void SetVisibleCore(bool value){if(value&&hideInitial){hideInitial=false;if(!IsHandleCreated)CreateHandle();BeginInvoke(new Action(StartService));return;}base.SetVisibleCore(value);}
- async void StartService(){if(!initial)return;initial=false;timer.Start();lastTick=Store.Now();await engine.ObserveManualWindow();if(updating||userOperating)return;if(config.ClosePending&&!config.ManualEmulator){await engine.FinishCompletedSignIn();return;}if(config.ManualEmulator){engine.State("手动操作模式已恢复，关闭模拟器后恢复定时签到。");return;}if(Rules.Due(config,Store.Now(),true))await engine.Check(false,true,false);else engine.State(config.Enabled?"助手已在后台等待，每天 "+config.Time+" 启动或连接模拟器并签到。":"自动签到已暂停。");}
+ async void StartService(){if(!initial)return;initial=false;timer.Start();lastTick=Store.Now();CheckUpdateOnStartup();await engine.ObserveManualWindow();if(updating||userOperating)return;if(config.ClosePending&&!config.ManualEmulator){await engine.FinishCompletedSignIn();return;}if(config.ManualEmulator){engine.State("手动操作模式已恢复，关闭模拟器后恢复定时签到。");return;}if(Rules.Due(config,Store.Now(),true))await engine.Check(false,true,false);else engine.State(config.Enabled?"助手已在后台等待，每天 "+config.Time+" 启动或连接模拟器并签到。":"自动签到已暂停。");}
  async void SavePosition(){
   await UserAction(delegate{
    string position=MuMuClient.ValidatePosition(ui.FixedPosition);
@@ -206,17 +208,84 @@ class MainForm:Form {
  async void SaveEnvironment(){++userAction;await engine.Interrupt();if(config.ClosePending){config.ClosePending=false;Store.Save(config);}if(config.ManualEmulator){ui.Feedback("请先关闭模拟器，再修改运行环境。",true);return;}if(engine.IsBusy){ui.Feedback("正在检查签到状态，请等待完成后再保存运行环境。",true);return;}try{if(config.Backend=="api"){config.FixedPosition=MuMuClient.ValidatePosition(ui.FixedPosition);Store.Save(config);ui.Feedback("接口签到位置已保存。",false);return;}int index;if(!AndroidClient.ValidConsole(ui.EmulatorPath)||!Int32.TryParse(ui.EmulatorIndex,out index)||index<0||index>99){ui.Feedback("请选择雷电或 MuMu 控制程序，实例编号为 0–99。",true);return;}var candidate=new Config{EmulatorPath=Path.GetFullPath(ui.EmulatorPath),EmulatorIndex=index,FixedPosition=ui.FixedPosition};AndroidClient.SavedPosition(candidate);config.EmulatorPath=candidate.EmulatorPath;config.EmulatorIndex=index;config.FixedPosition=candidate.FixedPosition;Store.Save(config);ui.Refresh(config);ui.Feedback("运行环境已保存，可到概览检查连接。",false);}catch(InvalidOperationException e){ui.Feedback(e.Message,true);}catch{ui.Feedback("保存未完成，请检查程序路径和实例编号。",true);}}
  async void ShowHiddenPage(){await UserAction(()=>engine.RevealButton());if(preview==null||preview.IsDisposed)preview=new HiddenPagePreview(engine.PreviewSwipe);if(!preview.Visible)preview.Show(this);preview.WindowState=FormWindowState.Normal;preview.Activate();}
  async void ExportDiagnostics(){++userAction;await engine.Interrupt();using(var dialog=new System.Windows.Forms.SaveFileDialog{Title="导出诊断",Filter="诊断文本 (*.txt)|*.txt",FileName="晚点名助手诊断.txt"}){if(dialog.ShowDialog(this)!=DialogResult.OK)return;try{File.WriteAllText(dialog.FileName,await AndroidClient.Diagnostic(config),Encoding.UTF8);ui.Feedback("诊断已导出，不含账号、坐标或截图；本次未提交签到。",false);}catch{ui.Feedback("诊断导出未完成，请确认保存位置可写。",true);}}}
- async void CheckUpdate(){
-  if(updating)return;int updateRequest=++userAction;engine.CancelCurrent();
-  updating=true;try{
-   ui.Feedback("正在连接 GitHub 检查更新…",false);var release=await Task.Run(()=>UpdateClient.Latest());if(updateRequest!=userAction)return;
-   if(release.Version<=typeof(MainForm).Assembly.GetName().Version){ui.Feedback("当前已是最新版本 v"+typeof(MainForm).Assembly.GetName().Version.ToString(3),false);return;}
-   if(MessageBox.Show(this,"发现新版 v"+release.Version+"。是否下载并更新？\n安装完成后自动重新打开，保留现有设置。","软件更新",MessageBoxButtons.YesNo,MessageBoxIcon.Information)!=DialogResult.Yes)return;
-   ui.Feedback("正在下载新版安装包，请稍候…",false);string installer=await Task.Run(()=>UpdateClient.Download(release));if(updateRequest!=userAction)return;
+ async void CheckUpdateOnStartup(){await CheckForUpdate(true);}
+ async void CheckUpdate(){await CheckForUpdate(false);}
+ async Task CheckForUpdate(bool automatic){
+  if(checkingUpdate){
+   if(!automatic&&!updating){
+    manualUpdateRequested=true;
+    ui.Feedback("正在连接 GitHub 检查更新…",false);
+   }
+   return;
+  }
+  checkingUpdate=true;
+  int updateRequest=userAction;
+  if(!automatic){
+   updateRequest=++userAction;
+   engine.CancelCurrent();
+   updating=true;
+  }
+  bool installRequested=false;
+  try{
+   if(!automatic)ui.Feedback("正在连接 GitHub 检查更新…",false);
+   var release=await Task.Run(()=>UpdateClient.Latest());
+   if(IsDisposed||quit||(!automatic&&updateRequest!=userAction))return;
+   if(manualUpdateRequested)automatic=false;
+   var current=typeof(MainForm).Assembly.GetName().Version;
+   if(!UpdateClient.ShouldOffer(release.Version,current,config.SkippedUpdateVersion,automatic)){
+    if(!automatic)ui.Feedback("当前已是最新版本 v"+current.ToString(3),false);
+    return;
+   }
+   var choice=ShowUpdatePrompt(release.Version);
+   if(choice==DialogResult.Ignore){
+    var previous=config.SkippedUpdateVersion;
+    config.SkippedUpdateVersion=release.Version.ToString(3);
+    try{Store.Save(config);}catch{config.SkippedUpdateVersion=previous;throw;}
+   }
+   if(choice!=DialogResult.OK){
+    if(!automatic)ui.Feedback(choice==DialogResult.Ignore?"已跳过此版本。":"已暂缓更新。",false);
+    return;
+   }
+   installRequested=true;
+   updating=true;
+   updateRequest=++userAction;
+   ui.Feedback("正在下载新版安装包，请稍候…",false);
+   string installer=await Task.Run(()=>UpdateClient.Download(release));
+   if(IsDisposed||quit||updateRequest!=userAction)return;
    await engine.Interrupt();
-   ui.Feedback("校验通过，正在启动更新…",false);UpdateClient.StartInstall(installer);quit=true;Close();
-  }catch(Exception e){ui.Feedback(e is InvalidOperationException?e.Message:"更新未完成，请检查网络后重试；当前版本仍可使用。",true);}
-  finally{updating=false;if(!IsDisposed)ui.Root.IsEnabled=true;}
+   if(IsDisposed||quit||updateRequest!=userAction)return;
+   ui.Feedback("校验通过，正在启动更新…",false);
+   UpdateClient.StartInstall(installer);
+   quit=true;
+   Close();
+  }catch(Exception e){
+   if(!IsDisposed&&(!automatic||installRequested||manualUpdateRequested))ui.Feedback(e is InvalidOperationException?e.Message:"更新未完成，请检查网络后重试。",true);
+   if(automatic)Store.Log("自动更新检查或安装未完成。");
+  }finally{
+   checkingUpdate=false;
+   manualUpdateRequested=false;
+   updating=false;
+  }
+ }
+ DialogResult ShowUpdatePrompt(Version version){
+  bool hasOwner=Visible&&WindowState!=FormWindowState.Minimized;
+  using(var dialog=new Form{
+   Text="晚点名助手更新",ClientSize=new Size(410,170),FormBorderStyle=FormBorderStyle.FixedDialog,
+   StartPosition=hasOwner?FormStartPosition.CenterParent:FormStartPosition.CenterScreen,
+   MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=!hasOwner,Font=Font,Icon=Icon
+  }){
+   var message=new Label{Text="发现新版 v"+version.ToString(3)+"。确认后下载并安装更新。",AutoSize=true,MaximumSize=new Size(365,0),Location=new Point(20,20)};
+   var skip=new CheckBox{Text="暂不提醒此版本",Checked=true,AutoSize=true,Location=new Point(20,69)};
+   var later=new Button{Text="暂不更新",Size=new Size(100,32),Location=new Point(189,117)};
+   var install=new Button{Text="立即更新",DialogResult=DialogResult.OK,Size=new Size(100,32),Location=new Point(297,117)};
+   later.Click+=delegate{dialog.DialogResult=skip.Checked?DialogResult.Ignore:DialogResult.Cancel;};
+   dialog.Controls.AddRange(new Control[]{message,skip,later,install});
+   dialog.AcceptButton=install;
+   // Escape or closing the dialog dismisses it without changing the skip preference.
+   dialog.KeyPreview=true;
+   dialog.KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Escape){e.SuppressKeyPress=true;dialog.DialogResult=DialogResult.Cancel;}};
+   return hasOwner?dialog.ShowDialog(this):dialog.ShowDialog();
+  }
  }
  void LoginHelp(){MessageBox.Show(this,"1. 点击“打开模拟器窗口”。\n2. 在 MuMu 中打开智汇福大，自行完成登录。\n3. 确认晚点名签到已加入我的服务。\n4. 点击“关闭模拟器”，再检查连接或等待计划时间。","重新登录");}
 }

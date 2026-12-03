@@ -2,7 +2,7 @@
 
 Windows 桌面辅助程序，通过雷电或 MuMu 模拟器中的安卓版智汇福大完成晚点名操作。支持设定时间、启动补签、自动进入页面、重新发送定位和确认签到结果。
 
-## v1.0.21 双签到方式
+## 双签到方式
 
 在「签到设置」选择接口签到或模拟器签到。接口模式填写统一身份认证账号和密码，点击检查连接完成登录，必要时输入短信验证码。两种方式共用已保存的经纬度和定时计划。密码由当前 Windows 用户加密保存，保存后以黑点显示，可用眼睛按钮查看。
 
@@ -10,11 +10,11 @@ Windows 桌面辅助程序，通过雷电或 MuMu 模拟器中的安卓版智汇
 
 ## 下载安装
 
-**[下载最新一键安装包](https://github.com/shuiyilianmian17/fzu-attendance-assistant/releases/latest/download/FzuAttendanceAssistant-Setup-1.0.21.exe)** · [全部发布版本](https://github.com/shuiyilianmian17/fzu-attendance-assistant/releases)
+**[下载最新一键安装包](https://github.com/shuiyilianmian17/fzu-attendance-assistant/releases/latest/download/FzuAttendanceAssistant-Setup-1.0.22.exe)** · [全部发布版本](https://github.com/shuiyilianmian17/fzu-attendance-assistant/releases)
 
 升级时先从托盘退出旧版助手，再安装新版，原设置会保留。
 
-下载 `FzuAttendanceAssistant-Setup-1.0.21.exe`，双击后点“立即安装”。安装程序会创建桌面快捷方式，并让助手在登录 Windows 后启动。无需管理员权限，不需要另外安装 Python、Node.js 或开发工具。
+下载 `FzuAttendanceAssistant-Setup-1.0.22.exe`，双击后点“立即安装”。安装程序会创建桌面快捷方式，并让助手在登录 Windows 后启动。无需管理员权限，不需要另外安装 Python、Node.js 或开发工具。
 
 需要 Windows 10 1903 及以上或 Windows 11，64 位系统与 .NET Framework 4.8。现代 Windows 已包含这一运行环境。
 
@@ -79,7 +79,7 @@ powershell -ExecutionPolicy Bypass -File .\release.ps1 -IsccPath 'C:\Program Fil
 
 自动查找优先识别 MuMu，检查运行进程、当前用户和系统安装记录、应用路径、快捷方式，以及各固定磁盘的常见安装目录；也兼容雷电。找到后保存运行环境即可。无法识别的自定义安装仍可手动选择控制程序。
 
-在签到概览或托盘菜单点击“检查更新”。确认新版后自动从本仓库下载安装包，验证 SHA-256，再覆盖更新并在托盘重新运行。保留现有时间、模拟器路径和自启选择；便携版更新保留原数据目录。网络或校验失败不会启动安装。GitHub 公共接口限流时使用官方发布页和校验文件回退。旧版本需要手动安装 v1.0.5 一次，以后可在软件内更新。
+助手启动时会自动检查正式版更新，包括开机从托盘启动。发现新版时，可以立即更新，或勾选“暂不提醒此版本”后点击“暂不更新”。下次发布更高版本时会再次提醒。也可随时在签到概览或托盘菜单点击“检查更新”，查看已跳过的版本。确认新版后自动从本仓库下载安装包，验证 SHA-256，再覆盖更新并在托盘重新运行。保留现有时间、模拟器路径和自启选择；便携版更新保留原数据目录。网络或校验失败不会启动安装。GitHub 公共接口限流时使用官方发布页和校验文件回退。旧版本需要手动安装 v1.0.5 一次，以后可在软件内更新。
 
 ## 签到后自动关闭
 

@@ -11,6 +11,11 @@ using System.Text.RegularExpressions;
 namespace FzuAttendance {
 sealed class ReleaseUpdate {public Version Version;public string Name,Url,Hash;}
 static class UpdateClient {
+ public static bool ShouldOffer(Version latest,Version installed,string skippedVersion,bool automatic){
+  if(latest<=installed)return false;
+  Version skipped;
+  return !automatic||!Version.TryParse(skippedVersion,out skipped)||latest>skipped;
+ }
  const string Repository="https://github.com/shuiyilianmian17/fzu-attendance-assistant/";
  static HttpWebResponse Response(string url){ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;var request=(HttpWebRequest)WebRequest.Create(url);request.UserAgent="FzuAttendanceAssistant";request.Timeout=30000;request.ReadWriteTimeout=60000;try{return (HttpWebResponse)request.GetResponse();}catch(WebException error){var reply=error.Response as HttpWebResponse;Store.Log("更新连接失败："+new Uri(url).Host+"；"+error.Status+"；HTTP="+(reply==null?"无":((int)reply.StatusCode).ToString())+"；"+error.Message);throw;}}
  public static ReleaseUpdate Parse(string json){
@@ -51,6 +56,11 @@ static class UpdateClient {
   finally{Broker(original,"--background",directory);}return 0;
  }
  public static void Tests(){
+  var installed=new Version(2,0,0,0);var next=new Version(2,1,0);var newer=new Version(2,2,0);
+  var settings=Store.Json.Deserialize<Config>(Store.Json.Serialize(new Config{SkippedUpdateVersion=next.ToString(3)}));
+  if(!ShouldOffer(next,installed,"",true)||ShouldOffer(next,installed,settings.SkippedUpdateVersion,true)||
+     !ShouldOffer(newer,installed,settings.SkippedUpdateVersion,true)||!ShouldOffer(next,installed,settings.SkippedUpdateVersion,false)||
+     ShouldOffer(new Version(2,0,0),installed,"",false))throw new Exception("跳过版本或更新提醒判断失败");
   string hash=new string('a',64);string json="{\"draft\":false,\"prerelease\":false,\"tag_name\":\"v9.8.7\",\"assets\":[{\"name\":\"FzuAttendanceAssistant-Setup-9.8.7.exe\",\"state\":\"uploaded\",\"browser_download_url\":\""+Repository+"releases/download/v9.8.7/FzuAttendanceAssistant-Setup-9.8.7.exe\",\"digest\":\"sha256:"+hash+"\"}]}";
   if(Parse(json).Version!=new Version("9.8.7"))throw new Exception("版本解析失败");bool rejected=false;try{Parse(json.Replace("https://github.com/","https://example.com/"));}catch(InvalidOperationException){rejected=true;}if(!rejected)throw new Exception("外部安装包未被拒绝");
   rejected=false;try{Parse(json.Replace("sha256:"+hash,""));}catch(InvalidOperationException){rejected=true;}if(!rejected)throw new Exception("缺少校验信息未被拒绝");
